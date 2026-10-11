@@ -4,8 +4,7 @@
 // functions in MAIN.SYM's debug symbol table). Houses the universally-
 // used base types: CClass (vtable holder), the distinct game-space vector
 // classes, and the plain scene-value records shared by level/gameplay code.
-//
-// Define GLOBALS_SCENE_VALUES_ONLY to include just the scene records.
+
 
 #if !defined(GLOBALS_SCENE_VALUES_ONLY)
 #ifndef SRC_GLOBALS_H
