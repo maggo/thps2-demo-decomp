@@ -243,15 +243,6 @@ char CARD_VNAME[25] PSX_SECTION(".data") = "bu00:BASLUS-00860THPSVxx";
 EFileType FileType[15] PSX_SECTION(".data") = { THPS_SAVE_FILE };
 DIRENTRY SLOT_DIR[15] PSX_SECTION(".data") = { { { 0 } } };
 
-/**
- * Independent view of the CARD-owned file-type table.
- *
- * Reusing `FileType` makes GCC retain its first address in a saved register;
- * this view preserves the target's second address materialization.
- */
-#define CARD_DECLARE_DIRECTORY_FILE_TYPE_VIEW
-#include "CARD.h"
-
 // === Function implementations (address order) ===
 
 // Owner-local routines defined after their first call.
@@ -924,50 +915,39 @@ int Card_ReadFileHeader(char *FName, SCardHead *pHeader)
  */
 int Card_GetDirAndFreeBlocks(int cnct, int slot)
 {
-    EFileType *fileType;
     long i;
     long size;
     char key[32];
     DIRENTRY *d;
 
     size = i = 0;
+    for (i = 0; i < CARD_DIRECTORY_ENTRIES; i++)
     {
-        i = size;
-        EFileType emptyFileType = OTHER_FILE;
-        EFileType *fileTypeToClear = FileType;
-        do
-        {
-            *fileTypeToClear = emptyFileType;
-            i++;
-            fileTypeToClear++;
-        } while (i < CARD_DIRECTORY_ENTRIES);
+        FileType[i] = OTHER_FILE;
     }
 
     sprintf(key, s_CardWildcardFmt, cnct, slot);
     d = SLOT_DIR;
+    i = 0;
     if (firstfile(key, d) == d)
     {
-        fileType = CardDirectoryFileType;
         do
         {
             size = size + d->size;
             if (Utils_CompareStrings(d->name, CARD_FNAME + CARD_FILENAME_COMPARE_OFFSET,
                                      CARD_FILENAME_COMPARE_LENGTH) != 0)
             {
-                *fileType = THPS_SAVE_FILE;
+                FileType[i] = THPS_SAVE_FILE;
             }
             else
             {
-                int comparison =
-                    Utils_CompareStrings(d->name, CARD_VNAME + CARD_FILENAME_COMPARE_OFFSET,
-                                         CARD_FILENAME_COMPARE_LENGTH);
-                if (comparison != 0)
+                if (Utils_CompareStrings(d->name, CARD_VNAME + CARD_FILENAME_COMPARE_OFFSET,
+                                         CARD_FILENAME_COMPARE_LENGTH) != 0)
                 {
-                    comparison = THPS_VIDEO_FILE;
-                    *fileType = static_cast<EFileType>(comparison);
+                    FileType[i] = THPS_VIDEO_FILE;
                 }
             }
-            fileType = fileType + 1;
+            i++;
             d = d + 1;
         } while (nextfile(d) == d);
     }

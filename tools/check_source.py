@@ -42,7 +42,7 @@ def workarounds():
 def readme_counts():
     text = ' '.join((ROOT / 'README.md').read_text().split())
     m = re.search(r'contain (\d+) register pins.*?(\d+) empty `asm\(""\)` scheduling constraints'
-                  r' and (\d+) asm-name aliases', text)
+                  r' and (\d+) asm-name alias(?:es)?', text)
     return dict(zip(('pins', 'barriers', 'aliases'), map(int, m.groups()))) if m else None
 
 

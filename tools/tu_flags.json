@@ -10,7 +10,7 @@
   "CAMERA": {"flags": "-O2 -fno-strength-reduce -fno-exceptions -fno-rtti -fvtable-thunks", "gp": 16},
   "CAMPT": {"flags": "-O2 -fno-strength-reduce", "gp": 8},
   "CAR": {"flags": "-O2 -fno-strength-reduce -fno-exceptions -fno-rtti -fvtable-thunks", "gp": 8},
-  "CARD": {"flags": "-O2 -fno-strength-reduce", "gp": 8},
+  "CARD": {"flags": "-O2", "gp": 8},
   "CAREER": {"flags": "-O2", "gp": 4},
   "COMPETITION": {"flags": "-O2 -fno-rtti -fvtable-thunks -fno-exceptions", "gp": 4, "cc_gp": 12},
   "CREATE": {"flags": "-O2 -fno-exceptions -fno-rtti -fvtable-thunks -fcheck-new", "gp": 4, "cc_gp": 16},

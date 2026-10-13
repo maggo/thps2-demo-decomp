@@ -16,8 +16,8 @@ of original blobs. It does not mean all SDK and assembly code has been
 reconstructed as C/C++.
 
 Known matching workarounds remain. The sources still contain 12 register pins
-(`register T x asm("$n")`), 24 empty `asm("")` scheduling constraints and 2
-asm-name aliases, in 21 of the 1,646 functions. Each is marked with a
+(`register T x asm("$n")`), 24 empty `asm("")` scheduling constraints and 1
+asm-name alias, in 20 of the 1,646 functions. Each is marked with a
 `FIXME(match)` comment that says what it forces and which natural rewrites were
 tried; `grep -rn 'FIXME(match)' src` lists them. No hand-written instruction
 sequences remain outside the Sony-style GTE macros. Cleanup changes preserve

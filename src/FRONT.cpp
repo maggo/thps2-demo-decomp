@@ -2295,7 +2295,7 @@ typedef unsigned int FrontDisplayFontStorage[sizeof(Font) / sizeof(unsigned int)
  *            Massive switch on (Status-1) with 46 cases — display logic for pause/menus/competition
  *
  */
-// FIXME(match): asm alias — second SYMBOL_REF to NextHorsePlayer so the no-score horse branch loads it via $gp and jump2 cross-jumping stops at the load (without alias: score 13); tried: `GHorsePlayer ^ 1` (score 5, wrong load form), block-scope extern, `!x`, `1 - x`.
+// FIXME(match): asm alias — gives NextHorsePlayer a second SYMBOL_REF so jump2 cross-jumping stops at this load, as in the original. Stock egcs 1.1.1 compares SYMBOL_REFs by string pointer and only an asm name creates a distinct one, so no natural source reproduces it; without it 13 insns off.
 extern int NextHorsePlayerAlias asm("NextHorsePlayer");
 void Front_Display(void)
 {
