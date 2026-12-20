@@ -76,6 +76,7 @@ class Toolchain:
     def __init__(self, a):
         self.cc_dir, self.maspsx, self.include = a.cc_dir, a.maspsx, a.include
         self.out, self.settings = a.out, Settings()
+        self.keep_maspsx = False    # also write maspsx's output as <TU>.maspsx.s (tools/link_exe.py)
 
     def build(self, tu):
         """Compile one source file -> object path. Raises RuntimeError on failure."""
@@ -97,6 +98,8 @@ class Toolchain:
                                               str(i), '-o', str(s)], 'cc1')
         s.write_text(dmpsx(s.read_text()))
         m = run(['python3', str(self.maspsx / 'maspsx.py'), '--aspsx-version=2.86', f'-G{gp}', str(s)], 'maspsx')
+        if self.keep_maspsx:
+            (self.out / f'{n}.maspsx.s').write_text(m.stdout)
         try:
             translated = lower_psyq_lifecycle_records(m.stdout)
         except LifecycleRecordError as error:

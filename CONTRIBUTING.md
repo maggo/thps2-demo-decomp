@@ -16,8 +16,24 @@ While iterating, `python3 verify.py --tu NAME` (one translation unit) or
 `verify.py` needs your own disc files and Psy-Q 4.6 headers (see the README). CI
 cannot run it, so say in the pull request that you did. Changes to data
 definitions, statics or section attributes can move data even when every
-function still matches; mention them so the maintainer can check the full
-executable rebuild.
+function still matches; check them with the whole-executable rebuild below and
+mention them in the pull request.
+
+## Whole-executable rebuild
+
+```bash
+python3 tools/link_exe.py --exe original/SLUS_900.86 --sym original/MAIN.SYM   # must print 882688/882688
+```
+
+It compiles every unit as `verify.py` does and takes the same options
+(`--include`, `--cc-dir`, `--maspsx`, `--skip-cc-hash`, `--out`). It then places
+each of our sections at its original address, links them with GNU ld (it needs
+`mips-linux-gnu-ld` and `mips-linux-gnu-objcopy` besides `as`), copies the
+ranges our sources do not produce from your executable and writes
+`out/rebuilt.exe`. It exits non-zero unless every byte is identical. `-v` lists
+every copied range; `out/link/manifest.json` records each section's address and
+the evidence for it. A section reported as not placed, a new copied range or a
+symbol away from its original address means the change moved data.
 
 ## Source conventions
 

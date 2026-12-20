@@ -9,11 +9,38 @@ unofficial research project, unaffiliated with the original rights holders.
 normalization (100%).** The committed progress report covers every function
 range recorded in `MAIN.SYM`, including distinct copies of inline functions.
 
-A fresh local full executable rebuild also reproduces all **882,688 bytes** of
-`SLUS_900.86` and places **2,329/2,329 global symbols** at the original addresses.
-That rebuild retains original handwritten assembly, SDK objects and 76,154 bytes
-of original blobs. It does not mean all SDK and assembly code has been
-reconstructed as C/C++.
+The whole executable can be rebuilt and compared byte for byte:
+
+```bash
+python3 tools/link_exe.py --exe original/SLUS_900.86 --sym original/MAIN.SYM
+```
+
+It reproduces all **882,688 bytes** of `SLUS_900.86` and finds **2,329/2,329
+global symbols** of our objects at their original addresses. What that shows:
+every section we compile is placed where the original has it (found from
+`MAIN.SYM` symbols, unique content matches, the addresses the original's code
+uses and the constructor tables), and with that placement all 701,000 bytes we produce (code, data and
+resolved references) equal the original. The PS-X EXE header (2,048 bytes) is
+written from `MAIN.SYM`, and 43,370 bytes are zero (uninitialised data and
+padding). The remaining **136,270 bytes are copied from your executable**:
+hand-written assembly (`M3DASM.S`, `M3DMATHS.S`, `MIPS.S` and SCEE's VLC decoder,
+29,352 bytes; `src/MIPS.cpp` and `src/VLC_BIT.cpp` are non-matching C++
+references for two of them), Psy-Q library code (69,976 bytes) and 36,942 bytes
+of data our sources do not define (library and assembly data, and tables and
+variables such as `Levels` and `GameText` that the sources only declare). So
+this does not mean the SDK and assembly code have been reconstructed as C/C++.
+
+Before linking, `tools/data_layout.py` moves data the way the original
+toolchain laid it out, without changing any instruction: string literals of up
+to 16 bytes go to `.sdata`, switch jump tables after a unit's other read-only
+data, `.lcomm` entries get ASPSX 2.86 alignment, a unit's `.rdata` and
+`.rodata` become one section in emission order, and the exception frame-info
+block egcs adds to `.data` (absent from the original) is dropped. In every
+section kind our sections appear in the same unit order as the units' code (the
+link order, which follows the code addresses in `MAIN.SYM`, not the order of
+its records). Neighbours sit end to end except for alignment padding (30 bytes
+in total), the ranges copied from the original and, in `.sbss`/`.bss`, other
+uninitialised data.
 
 Known matching workarounds remain. The sources still contain 6 register pins
 (`register T x asm("$n")`), 6 empty `asm("")` scheduling constraints and 1
@@ -105,6 +132,10 @@ rebuild only the sources involved, in a second or two.
 confirms it matches the documented formula.
 `--skip-cc-hash` permits diagnostic compiler experiments, clearly marks them
 noncanonical and disables report generation.
+
+`tools/link_exe.py` takes the same options as `verify.py` and also needs
+`mips-linux-gnu-ld` and `mips-linux-gnu-objcopy`; see the Status section and
+`CONTRIBUTING.md`.
 
 ### Pinned compiler
 

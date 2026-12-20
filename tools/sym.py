@@ -1,16 +1,18 @@
-"""Minimal reader for Psy-Q MND v1 .SYM files (MAIN.SYM): function ranges only.
+"""Minimal reader for Psy-Q MND v1 .SYM files (MAIN.SYM).
 
-The file is a stream of (u32 value, u8 tag, payload) records. Only the function
-start/end records are kept; every other record is parsed just far enough to skip it.
+The file is a stream of (u32 value, u8 tag, payload) records. Symbol records,
+function start/end records and source-line records are kept; every other record
+is parsed just far enough to skip it.
 """
 import struct
 
 
-def functions(path):
-    """-> list of {'name', 'file', 'start', 'end', 'size'} sorted by address.
+def read(path):
+    """-> {'symbols': {name: address}, 'functions': [...], 'lines': [(address, file)]}
 
-    'end' is the exclusive end recorded by the debugger; the next function can
-    follow unrelated assembly, so the next start is not a boundary.
+    'symbols' holds the global symbol records (first definition of a name wins),
+    'functions' is what functions() returns, and 'lines' lists every source-line
+    record as (address, source file) in file order.
     """
     d = open(path, 'rb').read()
     if d[:3] != b'MND':
@@ -30,25 +32,35 @@ def functions(path):
         p += 1 + n
         return s
 
-    funcs, cur = [], None
+    symbols, funcs, lines, cur, src = {}, [], [], None, ''
     while p < len(d):
         val, tag = u('<I'), u('<B')
         if tag < 0x80:                      # symbol
-            name()
-        elif tag in (0x80, 0x8a, 0x9a):     # line +1 / markers
+            n = name()
+            if tag in (1, 2):
+                symbols.setdefault(n, val)
+        elif tag == 0x80:                   # line +1
+            lines.append((val, src))
+        elif tag in (0x8a, 0x9a):           # markers
             pass
         elif tag == 0x82:
             u('<B')
+            lines.append((val, src))
         elif tag == 0x84:
             u('<H')
+            lines.append((val, src))
         elif tag == 0x86:
             u('<I')
-        elif tag == 0x88:
-            u('<I'); name()
+            lines.append((val, src))
+        elif tag == 0x88:                   # line and source file
+            u('<I')
+            src = name()
+            lines.append((val, src))
         elif tag == 0x8c:                   # function start
             u('<H'); u('<I'); u('<H'); u('<I'); u('<I'); u('<I')
             f = name(); fn = name()
             cur = {'name': fn, 'file': f, 'start': val}
+            src = f
         elif tag == 0x8e:                   # function end
             u('<I')
             if cur:
@@ -69,4 +81,18 @@ def functions(path):
             u('<I'); u('<I')
         else:
             raise ValueError(f'unknown SYM tag {tag:#x} at {p - 5:#x}')
-    return sorted(funcs, key=lambda f: f['start'])
+    return {'symbols': symbols, 'functions': sorted(funcs, key=lambda f: f['start']), 'lines': lines}
+
+
+def functions(path):
+    """-> list of {'name', 'file', 'start', 'end', 'size'} sorted by address.
+
+    'end' is the exclusive end recorded by the debugger; the next function can
+    follow unrelated assembly, so the next start is not a boundary.
+    """
+    return read(path)['functions']
+
+
+def symbols(path):
+    """-> {name: address} from the global symbol records."""
+    return read(path)['symbols']
