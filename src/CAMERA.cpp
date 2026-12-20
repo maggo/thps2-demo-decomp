@@ -767,6 +767,14 @@ void CCamera::ResetOrientation()
 }
 
 
+/** Set the vector to the camera's left probe ray, CamDist units to the side. */
+#define CAMERA_SET_LEFT_RAY(vector, distance) \
+    do \
+    { \
+        (vector).vx = (distance) * -0x2000; \
+        (vector).vy = (vector).vz = 0; \
+    } while (0)
+
 /**
  * Probe the camera's collision rays and apply orientation corrections.
  *
@@ -887,10 +895,7 @@ void CCamera::ReactToCollision()
         }
     }
 
-    vTemp.vx = Camera_CamDist * -0x2000;
-    vTemp.vy = vTemp.vz = 0;
-    // FIXME(match): asm barrier — keeps the vTemp stores ahead of the ApplyMatrixLV arg setup (without it addiu a0/a1/a2 hoist and an extra addiu $a0,$sp,0xB8 appears; score 16); tried: 7 vTemp assignment forms, setVector inline (18), comma-expression args (16-18).
-    asm volatile("");
+    CAMERA_SET_LEFT_RAY(vTemp, Camera_CamDist);
     ApplyMatrixLV(&m, &vTemp, &vLeft);
     vRight.vx = -vLeft.vx;
     vRight.vy = -vLeft.vy;
@@ -1267,6 +1272,7 @@ void CCamera::ReactToCollision()
     }
 }
 
+#undef CAMERA_SET_LEFT_RAY
 
 /**
  * Move the camera toward its collision-adjusted desired position.

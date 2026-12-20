@@ -2122,6 +2122,42 @@ static inline int PhysicsShortAbsolute(unsigned short value)
 }
 
 /**
+ * Read the inputs for starting a grind. The trick name selects the matching
+ * lean and timer fields.
+ *
+ * Note: the do/while(0) wrapper acts as a scheduling fence (upstream's
+ * macro shape); the plain three reads schedule the timer load ahead of
+ * Cheat_StatsOverride (score 2); tried: plain block, read order, inline reader,
+ * reference parameters.
+ */
+#define PHYSICS_READ_BALANCE(trick, lean, override, elapsed) \
+    do \
+    { \
+        (lean) = bruce->m##trick##LeanDir; \
+        (override) = Cheat_StatsOverride; \
+        (elapsed) = bruce->m##trick##Time; \
+    } while (0)
+
+/**
+ * Damp the starting lean for a grind by the effective balance stat, then
+ * scale it by the elapsed grind time.
+ */
+static inline int PhysicsDampedLean(const CBrucePhysicsSlice *skater, const int &direction,
+                                    int override, int elapsed)
+{
+    const unsigned int lean = direction;
+    return (int)((int)(lean *
+                       (100u - (override != 0
+                                    ? override
+                                    : Stats[skater->mSkaterType].Balance +
+                                          ((skater->mMagicTime != 0 || Cheat_Fire != 0) ? 3 : 0u) +
+                                          (unsigned char)skater->mpBoardStats->balance) *
+                                   15)) /
+                 100 * (elapsed + 60u)) /
+           80;
+}
+
+/**
  * StartGrind__6CBruce
  *
  * Address:   0x80011478
@@ -2161,21 +2197,9 @@ void CBruce::StartGrind()
     }
 
     {
-        // FIXME(match): asm barrier + asm alias (leanCopy) — barrier pins the lean/override/grindTime load order, the alias forces leanCopy into its own register ($a3) so the override arm keeps the loaded $a1 and cross-jumping cannot merge the mults; tried: dropping both (17), dropping only the barrier (2: lw mGrindTime scheduled before Cheat_StatsOverride), declaration orders, grindTime+60 precompute, uchar/temp balance shapes.
-        int lean = bruce->mGrindLeanDir;
-        int override = Cheat_StatsOverride;
-        int grindTime = bruce->mGrindTime;
-        asm volatile("");
-        int leanCopy = lean;
-        asm("" : "+r"(leanCopy));
-        bruce->mGrindLeanDir =
-            (override == 0
-                 ? leanCopy * (100 - (Stats[bruce->mSkaterType].Balance +
-                                      ((bruce->mMagicTime != 0 || Cheat_Fire != 0) ? 3 : 0) +
-                                      (unsigned char)bruce->mpBoardStats->balance) *
-                                         15)
-                 : lean * (100 - override * 15)) /
-            100 * (grindTime + 60) / 80;
+        int lean, override, grindTime;
+        PHYSICS_READ_BALANCE(Grind, lean, override, grindTime);
+        bruce->mGrindLeanDir = PhysicsDampedLean(bruce, lean, override, grindTime);
     }
 
     bruce->mNumGrinds = bruce->mNumGrinds + 1;
@@ -2306,6 +2330,8 @@ void CBruce::StartGrind()
     reinterpret_cast<CBruce *>(bruce)->UpdateScript();
 #undef bruce
 }
+
+#undef PHYSICS_READ_BALANCE
 
 /**
  * CBruce::HandleStickToRail(void) — resolve pending rail adhesion and bail state

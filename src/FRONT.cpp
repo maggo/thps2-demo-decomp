@@ -2912,7 +2912,7 @@ void Front_Display(void)
                             {
                                 Mess_SetRGB(0x80, 0x50, 0x50, 0);
                             }
-                            // FIXME(match): asm barrier — keeps the dead `Line = 0` alive so `move $s2,$0` fills the delay slot (without it flow deletes it, 4 insns off); tried: moving Line = 0, adding real uses (0x50 + Line, Line++) — all deleted.
+                            // FIXME(match): asm barrier — keeps the dead `Line = 0` alive so `move $s2,$0` fills the delay slot (without it flow deletes it, 4 insns off); tried: moving Line = 0, adding real uses (0x50 + Line, Line++) — all deleted; upstream's `Line * 24 + 80` positions keep Line live but lose the target's constant y values (score 19).
                             asm volatile("" : : "r"(Line));
                         }
 
@@ -5147,6 +5147,42 @@ unsigned int Front_CalculateGameChecksum(SSaveGame &Game)
     return chksum | 1;
 }
 
+/** Consume Start and X on both pads so they cannot dismiss the next screen. */
+static inline void Front_ClearSplashTriggers()
+{
+    Pad[0].Start.Triggered = 0;
+    Pad[0].X.Triggered = 0;
+    Pad[1].Start.Triggered = 0;
+    Pad[1].X.Triggered = 0;
+}
+
+/** Hold the picture for up to the given number of frames or until either player skips it. */
+static inline void Front_ShowTimedScreen(char *name, int frames)
+{
+    Front_DisplayScreen(name);
+    Pad_Update();
+    Front_ClearSplashTriggers();
+
+    for (int i = 0; i < frames; ++i)
+    {
+        Pause(1);
+        Pad_Update();
+        if (Pad[0].Start.Triggered || Pad[0].X.Triggered || Pad[1].Start.Triggered ||
+            Pad[1].X.Triggered)
+        {
+            break;
+        }
+    }
+    Front_ClearSplashTriggers();
+}
+
+/** A zero timeout leaves the picture on screen without polling the pads. */
+#define FRONT_SHOW_SPLASH(image, frames) \
+    if (const int splashFrames = (frames)) \
+        Front_ShowTimedScreen((image), splashFrames); \
+    else \
+        Front_DisplayScreen((image))
+
 /**
  * Front_LoadGame__FP9SSaveGame
  *
@@ -5159,9 +5195,7 @@ unsigned int Front_CalculateGameChecksum(SSaveGame &Game)
  */
 void Front_LoadGame(SSaveGame *pGame)
 {
-    // FIXME(match): asm barrier — anchors entry block so the callee-saved stores precede the first lui/addiu pair (addiu in jal delay slot); tried: arg via local, comma-expr arg, TrigFileName store first (all score 6-7).
-    __asm__ __volatile__("");
-    Front_DisplayScreen(FrontAddressViewOwners::s_S2Demo2Bmp);
+    FRONT_SHOW_SPLASH(FrontAddressViewOwners::s_S2Demo2Bmp, 0);
 
     TrigFileName = pGame->State.TrigFileName;
 

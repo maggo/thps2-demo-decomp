@@ -1354,90 +1354,83 @@ CBody *Trig_CreateObject(int NodeIndex)
     int Seedable = 0;
     CBody *NewObject = 0;
     short *pInfo = OffsetList[NodeIndex];
-    int NodeType = *pInfo;
-    pInfo++;
+    int NodeType = *pInfo++;
     int NotSuspendedAtStart;
     int Type;
     CVector Pos;
     unsigned short *pStuff;
     int LifeTime;
 
-    if (NodeType == 5) goto case5;
-    if (NodeType < 6)
+    switch (NodeType)
     {
-        if (NodeType != 1) goto done;
-        // NodeType == 1 (Seedable stays 0)
-    }
-    else
-    {
-        if (NodeType != 7) goto done;
-        Seedable = 1;
-    }
-    // Shared body for NodeType 1 and 7
-    {
-        Type = *pInfo;
-        pInfo += 2;
-        short linkCount = *pInfo;
-        pInfo += linkCount + 1;
-        NotSuspendedAtStart = GetFlag(2, (unsigned char *)pInfo);
-        ManualSuspendControl = GetFlag(4, (unsigned char *)pInfo);
-        pInfo = (short *)(((int)SkipFlags((unsigned char *)pInfo) + 3) & ~3);
-
-        if (Type < 0xDB)
+        case 7:
+            Seedable = 1;
+            // Fall through. The two object nodes have the same layout.
+        case 1:
         {
-            if (Type < 0xD5)
+            Type = *pInfo;
+            pInfo += 2;
+            short linkCount = *pInfo;
+            pInfo += linkCount + 1;
+            unsigned char *flags = (unsigned char *)pInfo;
+            NotSuspendedAtStart = GetFlag(2, flags);
+            ManualSuspendControl = GetFlag(4, flags);
+
+            pInfo = (short *)(((int)SkipFlags(flags) + 3) & ~3);
+
+            switch (Type)
             {
-                if (Type == 0xCB) goto makeScriptOnly;
-                goto done;
+                case 0xCB:
+                    NewObject = (CBody *)CItem::operator new(sizeof(CScriptOnlyBaddy));
+                    if (NewObject != 0)
+                    {
+                        NewObject = (CBody *)::new ((CScriptOnlyBaddy *)NewObject)
+                            CScriptOnlyBaddy(pInfo, NodeIndex);
+                    }
+                    break;
+                case 0x192:
+                    NewObject = (CBody *)CItem::operator new(sizeof(CPlatform));
+                    if (NewObject != 0)
+                    {
+                        NewObject =
+                            (CBody *)::new ((CPlatform *)NewObject) CPlatform(pInfo, NodeIndex);
+                    }
+                    break;
+                case 0xD5:
+                case 0xD6:
+                case 0xD7:
+                case 0xD8:
+                case 0xD9:
+                case 0xDA:
+                    NewObject = (CBody *)CItem::operator new(sizeof(CCar));
+                    if (NewObject != 0)
+                    {
+                        NewObject = (CBody *)::new ((CCar *)NewObject) CCar(pInfo, NodeIndex, Type);
+                    }
+                    break;
             }
-            goto makeCCar; // 0xD5-0xDA range
+            break;
         }
-        if (Type == 0x192) goto makeCPlatform;
-        goto done;
-    }
-
-makeScriptOnly:
-    NewObject = (CBody *)CItem::operator new(sizeof(CScriptOnlyBaddy));
-    if (NewObject == 0) goto done_null;
-    NewObject = (CBody *)::new ((CScriptOnlyBaddy *)NewObject) CScriptOnlyBaddy(pInfo, NodeIndex);
-    goto done;
-makeCPlatform:
-    NewObject = (CBody *)CItem::operator new(sizeof(CPlatform));
-    if (NewObject == 0) goto done_null;
-    NewObject = (CBody *)::new ((CPlatform *)NewObject) CPlatform(pInfo, NodeIndex);
-    goto done;
-makeCCar:
-    NewObject = (CBody *)CItem::operator new(sizeof(CCar));
-    if (NewObject == 0) goto done_null;
-    NewObject = (CBody *)::new ((CCar *)NewObject) CCar(pInfo, NodeIndex, Type);
-    goto done;
-
-case5:
-    {
-        Type = *pInfo;
-        pStuff = Trig_GetPosition(Pos, NodeIndex);
-        pStuff++;
-        // FIXME(match): asm barrier — keeps `addiu $v0,$v0,2` (pStuff++) ahead of `addiu $a1,$sp,0x18` (&Pos arg); score 2 without; tried: `+ 1` fold, statement/declaration reorders, flags/LifeTime orders, comma in the Pos argument, inlined flags.
-        asm volatile("");
-        unsigned int flags = pStuff[0];
-        LifeTime = pStuff[1];
-        // CPowerUp's target-proven CBody prefix begins at offset zero.
-        NewObject = reinterpret_cast<CBody *>(
-            PowerUp_Create(Type & 0xFFFF, Pos, (flags == 0) << 2, LifeTime, ZeroVector));
-        int links = Trig_GetLinksPointer(NodeIndex);
-        unsigned short linkCount = *(unsigned short *)links;
-        if (linkCount != 0)
+        case 5:
         {
-            reinterpret_cast<CPowerUp *>(NewObject)->SetNode(NodeIndex);
+            Type = *pInfo;
+            pStuff = Trig_GetPosition(Pos, NodeIndex);
+            pStuff++;
+            unsigned int flags = *pStuff++;
+            LifeTime = *pStuff;
+            // CPowerUp's target-proven CBody prefix begins at offset zero.
+            NewObject = reinterpret_cast<CBody *>(
+                PowerUp_Create(Type, Pos, flags == 0 ? 4 : 0, LifeTime, ZeroVector));
+            if (*Trig_GetLinksPointer(NodeIndex) != 0)
+            {
+                reinterpret_cast<CPowerUp *>(NewObject)->SetNode(NodeIndex);
+            }
+            NotSuspendedAtStart = 1;
+            break;
         }
-        NotSuspendedAtStart = 1;
     }
-    goto done;
 
-done:
-    if (NewObject == 0)
-        return 0;
-    else
+    if (NewObject != 0)
     {
         NewObject->mNode = NodeIndex;
         if (ManualSuspendControl != 0)
@@ -1457,9 +1450,8 @@ done:
             if (NewObject == PowerUpList) ppList = &PowerUpList;
             NewObject->Suspend(ppList);
         }
+        return NewObject;
     }
-    return NewObject;
-done_null:
     return 0;
 }
 
@@ -3169,11 +3161,8 @@ unsigned short *Trig_GetLinksPointer(int node)
  *
  * Reads the node's position payload (offset varies by node type), stores the
  * 12.20 fixed-point position into `pos`, and returns the pointer just past it.
- * The default arm returns through `done:` with pLong uninitialized (matching
- * the original binary, which returns garbage+12 for unknown node types).
- * `mask` doubles as the 0xFF sentinel and the ~3 alignment mask (one pseudo ->
- * $v1 for both, as in the target). The scoped $a0 pins keep pPos/flag in $a0,
- * which pushes `pos` to $a3 (the target's `move $a3,$a0`).
+ * For unknown node types `pos` is left unchanged and pLong is uninitialized
+ * (matching the original binary, which returns garbage+12).
  *
  * @param pos  Position vector (output, 12.20 fixed point).
  * @param node  Rail / graph node identifier.
@@ -3181,32 +3170,28 @@ unsigned short *Trig_GetLinksPointer(int node)
  */
 unsigned short *Trig_GetPosition(CVector &pos, int node)
 {
-    ushort *pNode = (ushort *)OffsetList[node];
+    ushort *pNode;
     ushort *pPos;
     int *pLong;
-    unsigned char *pFlags;
-    uint mask;
+
+    pNode = (ushort *)OffsetList[node];
 
     switch (*pNode)
     {
+        unsigned char *pFlags;
+
         case 1:
         case 7:
-        {
-            pNode += pNode[3] + 4;
-            pFlags = (unsigned char *)pNode;
-            // FIXME(match): register pin ($a0 for flag) — with `t` below keeps pPos/flag in $a0 so `pos` is copied to $a3 and the join tail is shared; score 39 without; tried: declaration orders (mask/pPos/pLong), pre-initialised pPos, while-loop form.
-            register uint flag asm("$4") = *pFlags;
-            mask = 0xFF;
-            if (flag != mask)
+            pFlags = (unsigned char *)(pNode + (pNode[3] + 4));
+            while (*pFlags != 0xFF)
             {
-                do
-                {
-                    pFlags++;
-                } while (*pFlags != mask);
+                pFlags++;
             }
-            pPos = (ushort *)(pFlags + 4);
+            pLong = (int *)(((uint)(pFlags + 1) + 3) & ~3);
+            pos.vx = pLong[0] << 12;
+            pos.vy = pLong[1] << 12;
+            pos.vz = pLong[2] << 12;
             break;
-        }
         case 3:
         case 8:
         case 10:
@@ -3214,33 +3199,27 @@ unsigned short *Trig_GetPosition(CVector &pos, int node)
         case 13:
         case 1000:
         case 1001:
-            mask = 0xFFFFFFFC;
-            pPos = (ushort *)((uint)pNode[1] * 2 + (int)pNode + 7);
-            pLong = (int *)((uint)pPos & mask);
-            goto store;
+            pPos = pNode + 2 + pNode[1];
+            pLong = (int *)(((uint)pPos + 3) & ~3);
+            pos.vx = pLong[0] << 12;
+            pos.vy = pLong[1] << 12;
+            pos.vz = pLong[2] << 12;
+            break;
         case 5:
-            mask = 0xFFFFFFFC;
-            pPos = (ushort *)((uint)pNode[2] * 2 + (int)pNode + 9);
-            pLong = (int *)((uint)pPos & mask);
-            goto store;
+            pPos = pNode + 3 + pNode[2];
+            pLong = (int *)(((uint)pPos + 3) & ~3);
+            pos.vx = pLong[0] << 12;
+            pos.vy = pLong[1] << 12;
+            pos.vz = pLong[2] << 12;
+            break;
         case 500:
         case 501:
-        {
-            // FIXME(match): register pin + asm barrier — same $a0 pPos/$a3 pos split as `flag` above; tried: see `flag`.
-            register ushort *t asm("$4") = (ushort *)((char *)pNode + 5);
-            asm("" : "+r"(t));
-            pPos = t;
+            pLong = (int *)(((uint)(pNode + 1) + 3) & ~3);
+            pos.vx = pLong[0] << 12;
+            pos.vy = pLong[1] << 12;
+            pos.vz = pLong[2] << 12;
             break;
-        }
-        default: goto done;
     }
-    mask = 0xFFFFFFFC;
-    pLong = (int *)((uint)pPos & mask);
-store:
-    pos.vx = pLong[0] << 12;
-    pos.vy = pLong[1] << 12;
-    pos.vz = pLong[2] << 12;
-done:
     pPos = (ushort *)(pLong + 3);
     return pPos;
 }

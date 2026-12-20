@@ -3233,7 +3233,7 @@ void Bit_Display(void)
         unsigned int *ptr;
         unsigned char Flipped;
         int OffX;
-        // FIXME(match): register pin — OffY in $t4 steers the whole Bit_Display allocation (unpinned: score 738); tried: unpin all five pins+barriers together (score 46), statement-order variants, several full rewrites of the projection block.
+        // FIXME(match): register pin — OffY in $t4 steers the whole Bit_Display allocation (unpinned: score 738); tried: unpin all five pins+barriers together (score 46), statement-order variants, several full rewrites of the projection block. A pin-free port of the upstream body (Flipped first, then OffX/OffY/Width/Height, Scale *= 0x80; Scale /= zed) scores 4: only the Scale shift lands in $t3 instead of $v0; writing it into a temp (Scale = (Scale << 7) / zed) drops Scale below OffY/Width in global-alloc priority (score 42).
         register int OffY asm("$12");
         unsigned int Width;
         unsigned int Height;
@@ -3274,10 +3274,15 @@ void Bit_Display(void)
         foo2 = *(u32 *)&stored->u1;
         foo3 = *(u32 *)&stored->u2;
         foo4 = *(u16 *)&stored->u3;
-        if (pFlatBit->mCLUT != 0) foo1 = (foo1 & 0xffff) | ((u32)pFlatBit->mCLUT << 16);
-        *(u32 *)&apoly->u0 = foo1;
-        // FIXME(match): asm barrier — keeps the foo1 store ahead of the 0xff9fffff mask lui/ori (unpinned: sched shifts one store, 2 insns off); tried: removal with other sites, statement reordering.
-        asm volatile("");
+        if (pFlatBit->mCLUT != 0)
+        {
+            foo1 = (foo1 & 0xffff) | ((u32)pFlatBit->mCLUT << 16);
+            *(u32 *)&apoly->u0 = foo1;
+        }
+        else
+        {
+            *(u32 *)&apoly->u0 = foo1;
+        }
         *(u32 *)&apoly->u1 = (foo2 & 0xff9fffff) | ((u32)pFlatBit->mSemiTransparencyRate << 16);
         *(u32 *)&apoly->u2 = foo3;
         *(u16 *)&apoly->u3 = foo4;

@@ -168,29 +168,24 @@ void SFX_Init(char *filename)
 void SFX_SpoolInLevelSFX(const char *p_name)
 {
     char filename[20];
-    int i = 0;
-    char *out = filename;
 
-    goto copy_test;
-copy_next:
-    i++;
-copy_test:
-    if (*p_name == '\0')
+    for (int i = 0;; i++)
     {
-        goto copy_done;
+        if (*p_name)
+        {
+            filename[i] = *p_name++;
+        }
+        else
+        {
+            filename[i++] = '.';
+            filename[i++] = 'V';
+            filename[i++] = 'A';
+            filename[i++] = 'B';
+            filename[i] = '\0';
+            break;
+        }
     }
-    out[i] = *p_name;
-    p_name++;
-    goto copy_next;
-copy_done:
-    out[i++] = '.';
-    out[i++] = 'V';
-    out[i++] = 'A';
-    out[i++] = 'B';
-    out[i] = '\0';
 
-    // FIXME(match): asm barrier — keeps the filename stores ahead of the call arg setup (without it a0/a1 setup is hoisted over the stores and i/out regs shift); tried: comma-expression args, i/out/filename declaration order: score 21.
-    asm volatile("");
     LevelSpecificSFXVABId = SFX_OpenVABFile(filename, &pLevelSpecificSFXVABHeader);
     SFX_ParseSFXFile(filename, SFXLevelSpecificArray, SFXLevelSpecificAliasArray, 64, 0x40000000);
 }
@@ -1050,15 +1045,15 @@ void SFX_MIDIChannelMute(unsigned short mute)
 static unsigned int playSFX(unsigned int sfx, unsigned char pitch, short vl, short vr,
                             int pitch_offset, unsigned short volMod)
 {
-    unsigned int looping;
+    bool looping;
     unsigned short prog;
     unsigned short tones;
     unsigned short voices;
     int voice_bf;
 
+    looping = (sfx & 0x80000000) != 0;
     prog = (sfx >> 16) & 0x7f;
-    looping = sfx >> 31;
-    tones = sfx & 0xffff;
+    tones = sfx;
 
     if (pitch_offset)
     {
@@ -1072,7 +1067,7 @@ static unsigned int playSFX(unsigned int sfx, unsigned char pitch, short vl, sho
     else
     {
         voices = 0;
-        for (int t = 0; t < 16; t++)
+        for (int t = 0; t < SFX_VAB_TONES_PER_PROGRAM; t++)
         {
             if ((tones >> t) & 1)
             {
@@ -1096,18 +1091,18 @@ static unsigned int playSFX(unsigned int sfx, unsigned char pitch, short vl, sho
     if (voice_bf > 0)
     {
         unsigned int lzc;
-        SFXVabImage *p_vab_hdr;
+        char *p_vab_hdr;
         int tone_start;
         SpuVoiceAttr attr;
 
         gte_ldlzc(voice_bf);
         if ((sfx & 0x40000000) == 0)
         {
-            p_vab_hdr = (SFXVabImage *)pSFXVABHeader;
+            p_vab_hdr = (char *)pSFXVABHeader;
         }
         else
         {
-            p_vab_hdr = (SFXVabImage *)pLevelSpecificSFXVABHeader;
+            p_vab_hdr = (char *)pLevelSpecificSFXVABHeader;
         }
         gte_stlzc(&lzc);
 
@@ -1116,101 +1111,77 @@ static unsigned int playSFX(unsigned int sfx, unsigned char pitch, short vl, sho
         attr.mask = SPU_VOICE_VOLL | SPU_VOICE_VOLR | SPU_VOICE_PITCH | SPU_VOICE_WDSA |
                     SPU_VOICE_ADSR_ADSR1 | SPU_VOICE_ADSR_ADSR2;
 
-        int v = 0;
-        if (v < lzc)
+        for (int v = 0; v < lzc && tones; v++)
         {
-            unsigned short *p_volume = voiceVolume;
-            for (; v < lzc; v++, p_volume++)
+            // This build enables reverb on every active voice.
+            bool no_reverb = false;
+            if (((voice_bf >> v) & 1) == 0)
             {
-                bool no_reverb;
-                if (tones == 0)
+                continue;
+            }
+            for (int t = tone_start; t < SFX_VAB_TONES_PER_PROGRAM; t++)
+            {
+                if (((tones >> t) & 1) == 0)
                 {
-                    break;
+                    continue;
+                }
+                VagAtr *p_vagatr = (VagAtr *)(p_vab_hdr + SFX_VAB_TONE_TABLE_OFFSET +
+                                              prog * SFX_VAB_TONES_PER_PROGRAM * sizeof(VagAtr)) +
+                                   t;
+                tone_start = t + 1;
+
+                if (vl < -0x3fff) vl = -0x3fff;
+                if (vl > 0x3fff) vl = 0x3fff;
+                if (vr < -0x3fff) vr = -0x3fff;
+                if (vr > 0x3fff) vr = 0x3fff;
+
+                int reverb_voice = 1 << v;
+                voiceVolume[v] = volMod;
+                attr.voice = reverb_voice;
+                attr.volume.left = vl;
+                attr.volume.right = vr;
+
+                attr.pitch = SsPitchFromNote(pitch, 0, p_vagatr->center, p_vagatr->shift);
+                voicePitch[v] = attr.pitch;
+
+                unsigned short *p_offset =
+                    (unsigned short *)(p_vab_hdr + SFX_VAB_TONE_TABLE_OFFSET +
+                                       ((VabHdr *)p_vab_hdr)->ps * SFX_VAB_TONES_PER_PROGRAM *
+                                           sizeof(VagAtr));
+                attr.addr = p_offset[p_vagatr->vag] << 3;
+                attr.adsr1 = p_vagatr->adsr1;
+                attr.adsr2 = p_vagatr->adsr2;
+
+                SpuNSetVoiceAttr(v, &attr);
+
+                if (no_reverb)
+                {
+                    if (reverb_queue & reverb_voice)
+                    {
+                        reverb_changed = 1;
+                        reverb_queue &= ~reverb_voice;
+                    }
                 }
                 else
                 {
-                    no_reverb = false;
-                }
-                if ((voice_bf >> v) & 1)
-                {
-                    int t = tone_start;
-                    if (t < 16)
+                    if ((reverb_queue & reverb_voice) == 0)
                     {
-                        VagAtr *p_offset = &p_vab_hdr->tones[prog * SFX_VAB_TONES_PER_PROGRAM];
-                        // This source local is present in MAIN.SYM and affects
-                        // the old compiler's register interference graph.
-                        int pitch_byte_off = v * 2;
-                        // FIXME(match): asm barrier — p_vol operand barrier forces the p_volume reload into this preheader (removing it costs 35 score); second barrier flips the tones $t0 / p_pitch $t1 tie; tried: reordering p_vol/p_pitch/voice_bit declarations: 14-56.
-                        unsigned short *p_vol = p_volume;
-                        asm volatile("" : "+r"(p_vol));
-                        unsigned short *p_pitch = voicePitch + v;
-                        int voice_bit = 1 << v;
-                        // FIXME(match): asm barrier — see the FIXME above (tones/p_pitch tie); tried: same levers, score 14 without it.
-                        asm volatile("");
-                        for (; t < 16; t++)
-                        {
-                            if ((tones >> t) & 1)
-                            {
-                                VagAtr *p_vagatr = p_offset + t;
-                                tone_start = t + 1;
-
-                                if (vl < -0x3fff) vl = -0x3fff;
-                                if (vl > 0x3fff) vl = 0x3fff;
-                                if (vr < -0x3fff) vr = -0x3fff;
-                                if (vr > 0x3fff) vr = 0x3fff;
-
-                                int reverb_voice = 1 << v;
-                                *p_vol = volMod;
-                                attr.voice = reverb_voice;
-                                attr.volume.left = vl;
-                                attr.volume.right = vr;
-
-                                attr.pitch =
-                                    SsPitchFromNote(pitch, 0, p_vagatr->center, p_vagatr->shift);
-                                *p_pitch = attr.pitch;
-
-                                unsigned short *p_vagtbl =
-                                    (unsigned short *)&p_vab_hdr
-                                        ->tones[p_vab_hdr->header.ps * SFX_VAB_TONES_PER_PROGRAM];
-                                attr.addr = p_vagtbl[p_vagatr->vag] << 3;
-                                attr.adsr1 = p_vagatr->adsr1;
-                                attr.adsr2 = p_vagatr->adsr2;
-
-                                SpuNSetVoiceAttr(v, &attr);
-
-                                if (no_reverb)
-                                {
-                                    if (reverb_queue & reverb_voice)
-                                    {
-                                        reverb_changed = 1;
-                                        reverb_queue &= ~reverb_voice;
-                                    }
-                                }
-                                else
-                                {
-                                    if ((reverb_queue & reverb_voice) == 0)
-                                    {
-                                        reverb_changed = 1;
-                                        reverb_queue |= reverb_voice;
-                                    }
-                                }
-                                if (looping)
-                                {
-                                    loop_flag |= voice_bit;
-                                }
-
-                                int one = 1;
-                                tones &= ~(one << t);
-                                voicefree_flag &= ~voice_bit;
-                                nko_flag |= voice_bit;
-                                voiceon_flag |= voice_bit;
-                                keyon_queue |= voice_bit;
-                                keyoff_queue &= ~voice_bit;
-                                break;
-                            }
-                        }
+                        reverb_changed = 1;
+                        reverb_queue |= reverb_voice;
                     }
                 }
+                if (looping)
+                {
+                    loop_flag |= (1 << v);
+                }
+
+                voicefree_flag &= ~(1 << v);
+                nko_flag |= (1 << v);
+                voiceon_flag |= (1 << v);
+                keyon_queue |= (1 << v);
+                keyoff_queue &= ~(1 << v);
+                tones &= ~(1 << t);
+                break;
             }
         }
     }
@@ -1337,32 +1308,24 @@ void SFX_ParseSFXFile(char *p_name, unsigned int *array, unsigned short *aliasAr
     char filename[20];
     unsigned char *p_block;
     int alias_index;
-    int i = 0;
-    // FIXME(match): asm barrier — schedules the stack-arg `mask` load/save of $s1 first in the prologue (without it lw s1 comes after the arg moves); tried: i/out decl order and scoping, loopMask/mask copy hoisted to top, i assigned later: score 8.
-    asm volatile("");
-    char *out = filename;
 
-    goto copy_test;
-copy_loop:
-    i++;
-copy_test:
+    for (int i = 0;; i++)
     {
-        unsigned char c = *p_name;
-        if (c == 0) goto copy_done;
-        out[i] = c;
-        p_name++;
-        goto copy_loop;
+        if (*p_name)
+        {
+            filename[i] = *p_name++;
+        }
+        else
+        {
+            i -= 3;
+            filename[i++] = 'S';
+            filename[i++] = 'F';
+            filename[i++] = 'X';
+            filename[i] = '\0';
+            break;
+        }
     }
 
-copy_done:
-    i -= 3;
-    out[i++] = 'S';
-    out[i++] = 'F';
-    out[i++] = 'X';
-    out[i] = '\0';
-
-    // FIXME(match): asm barrier — keeps the filename stores ahead of the Mem_New arg setup; tried: comma-expression arg forms: score 17 without it.
-    asm volatile("");
     p_block = (unsigned char *)Mem_New(0x800, 0, 1);
     FileIO_Open(filename);
     FileIO_Load(p_block);

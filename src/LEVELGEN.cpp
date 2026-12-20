@@ -1310,35 +1310,26 @@ void LevelGenerator::LoadRails(char *file)
 
                 string = SourceModelTab[model].railInfo->NewString();
                 linked_node = node;
+
+                while (true)
                 {
                     CVector loc;
-                    unsigned short *pMaterial;
-                    RailPoint *point;
-                    bool is_loop;
+                    unsigned short *pMaterial = Trig_GetPosition(loc, linked_node);
+                    RailPoint *point = new RailPoint;
 
-                    while (true)
+                    point->Pos.vx = (loc.vx >> 12) - (short)SourceModelTab[model].railXOff;
+                    point->Pos.vy = (loc.vy >> 12) - (short)SourceModelTab[model].railYOff;
+                    point->Pos.vz = (loc.vz >> 12) - (short)SourceModelTab[model].railZOff;
+                    // Three rotation angles precede the surface material.
+                    pMaterial += 3;
+                    point->Material = *pMaterial;
+
+                    linked_node = Rail_NextNode(linked_node);
+                    bool is_loop = linked_node == node;
+                    string->AddPoint(point, is_loop);
+                    if (linked_node == 0 || is_loop)
                     {
-                        pMaterial = Trig_GetPosition(loc, linked_node);
-                        // FIXME(match): asm barrier — keeps the pMaterial move ahead of `li $a0,0x1C` for CClass::operator new; stripped = score 4 (with the other two sites also stripped, 25); tried: plain/unsigned short/`+= 1` forms.
-                        asm volatile("" : "+r"(pMaterial));
-                        point = static_cast<RailPoint *>(::CClass::operator new(sizeof(RailPoint)));
-                        if (point != 0)
-                        {
-                            point = ::new (point) RailPoint();
-                        }
-
-                        point->Pos.vx = (loc.vx >> 12) - (short)SourceModelTab[model].railXOff;
-                        point->Pos.vy = (loc.vy >> 12) - (short)SourceModelTab[model].railYOff;
-                        point->Pos.vz = (loc.vz >> 12) - (short)SourceModelTab[model].railZOff;
-                        point->Material = pMaterial[3];
-
-                        linked_node = Rail_NextNode(linked_node);
-                        is_loop = linked_node == node;
-                        string->AddPoint(point, is_loop);
-                        if (linked_node == 0 || is_loop)
-                        {
-                            break;
-                        }
+                        break;
                     }
                 }
 
@@ -2084,28 +2075,29 @@ int LevelGenerator::CreateZonePacket(int *at)
 // Demangled: LevelGenerator::CreateRails(void)
 void LevelGenerator::CreateRails(void)
 {
+    EditorOutModel *model;
+
     OutRails.Clear();
-    // FIXME(match): register pin ($s1 for model) — the target's jump-to-test inner loop (goto form) only gets model in $s1 with the pin (15 without); natural for/while forms get the register right but emit a duplicated loop test (score 4); tried: for/while/hybrid forms, declaration-first.
-    register EditorOutModel *model asm("$17") = OutModelList;
-    while (model != 0)
+    model = OutModelList;
+    while (model)
     {
         EditorInModel *in_model = model->SourceModel;
         RailString *in_string = in_model->railInfo->StringList;
-        goto inner_test;
-    inner_loop:
+
+        if (!in_string)
         {
-            RailString *out_string =
-                static_cast<RailString *>(::CClass::operator new(sizeof(RailString)));
-            if (out_string != 0)
-            {
-                out_string = ::new (out_string) RailString();
-            }
+            model = model->Next;
+            continue;
+        }
+
+        do
+        {
+            RailString *out_string = new RailString;
             out_string->CopyString(in_string, model->X, model->Y, model->Z, model->Rot);
             OutRails.MergeAdd(out_string, false);
             in_string = in_string->Next;
-        }
-    inner_test:
-        if (in_string != 0) goto inner_loop;
+        } while (in_string);
+
         model = model->Next;
     }
 }
@@ -2201,18 +2193,14 @@ void LevelGenerator::FakeTrig(void)
                                              sizeof(LevelGenTriggerFileHeader) +
                                              sizeof(LevelGen_FakeTriggerNode) + 4 * sizeof(short),
                                          1, 1);
-    unsigned short *trigFile = TrigFile;
-    LevelGenTriggerFileHeader *trig_header = (LevelGenTriggerFileHeader *)trigFile;
+    int *pTRG = (int *)TrigFile;
 
-    short **offsetList = (short **)(trigFile + 6);
-    *(unsigned int *)trigFile = 0x4752545f;
-    unsigned short nodeCount = (unsigned short)NumNodes;
-    trig_header->Version = 2;
-    trig_header->NumNodes = nodeCount;
-    // FIXME(match): asm barrier — keeps the header stores (version/nodeCount) and the lhu NumNodes ahead of the OffsetList store (14 without); tried: store reorders, inlined NumNodes, offsetList vs OffsetList uses.
-    asm("" : : "r"(nodeCount), "r"(offsetList));
+    // The file starts with "_TRG", the version and a 16-bit node count.
+    pTRG[0] = 0x4752545f;
+    pTRG[1] = 2;
+    *(unsigned short *)(pTRG + 2) = NumNodes;
 
-    OffsetList = offsetList;
+    OffsetList = (short **)(pTRG + 3);
     short *pNode = (short *)(OffsetList + NumNodes);
     OffsetList[0] = pNode;
     pNode[0] = 8;

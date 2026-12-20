@@ -2080,16 +2080,16 @@ void Spool_StripAnim(int Region)
 
 void Spool_StripModel(int AnimRegion, s16 *pAnimationList)
 {
-    u8 AnimUsed[512];
     u32 *pAnimPSX;
-    u32 *pAnimHierarchy;
     u32 *pAnimAnim;
-    u32 NumAnims;
-    u8 *pSourceBytes;
-    u8 *pDestBytes;
-    s32 HierarchyLen;
-    int i;
+    u32 *pAnimHierarchy;
+    int HierarchyLen;
+    int NumAnims;
+    char *pSourceBytes;
+    char *pDestBytes;
     s16 *pDA;
+    char AnimUsed[512];
+    int NewLen;
 
     /* Early exit if already reduced */
     if (PSXRegion[AnimRegion].Usable == 2) return;
@@ -2099,164 +2099,98 @@ void Spool_StripModel(int AnimRegion, s16 *pAnimationList)
     Spool_RemoveUnusedTextures();
     Pal_RemoveUnusedPalettes();
 
-    i = 0;
-
-    /* Read slot pointers */
     pAnimPSX = PSXRegion[AnimRegion].pPSX;
-    pAnimHierarchy = (u32 *)PSXRegion[AnimRegion].pHierarchy;
     pAnimAnim = PSXRegion[AnimRegion].pAnimFile;
+    pAnimHierarchy = (u32 *)PSXRegion[AnimRegion].pHierarchy;
 
-    HierarchyLen = (s32)pAnimHierarchy[-1];
+    /* The packet header (type, byte count) precedes each packet's data. */
+    HierarchyLen = pAnimHierarchy[-1];
 
-    /* Copy initial mesh array header:
-       2 words before meshArray (-8, -4) and the count word.
-       Walks packetPtr itself (destroyed; tail reloads pPSX from slot). */
+    /* Keep the PSX file header and move the animation packet right after it. */
     pAnimPSX += 3;
-
-    *pAnimPSX = pAnimAnim[-2];
-    pAnimPSX++;
-    *pAnimPSX = pAnimAnim[-1];
-    pAnimPSX++;
-
+    *pAnimPSX++ = pAnimAnim[-2];
+    *pAnimPSX++ = pAnimAnim[-1];
     PSXRegion[AnimRegion].pAnimFile = pAnimPSX;
 
-    NumAnims = *pAnimAnim;
-    pAnimAnim++;
-    *pAnimPSX = NumAnims;
-    pAnimPSX++;
+    NumAnims = *pAnimAnim++;
+    *pAnimPSX++ = NumAnims;
 
-    /* Copy mesh entry pairs (8 bytes each: offset + size) */
+    /* Copy the directory (offset + frame info per animation); both byte
+       cursors start just past it. */
+    pSourceBytes = (char *)(pAnimAnim + NumAnims * 2);
+    pDestBytes = (char *)(pAnimPSX + NumAnims * 2);
+    for (int i = 0; i < NumAnims; i++)
     {
-        u32 vbytes = NumAnims << 3;
-        // FIXME(match): asm barrier — keeps pAnimAnim in $t4 and NumAnims in $t5 (swapped without, score 16); tried: inline `NumAnims << 3` / `NumAnims * 2` pointer forms, decl order, NumAnims pre-init, load orders.
-        asm volatile("" : "+r"(vbytes));
-        pSourceBytes = (u8 *)pAnimAnim + vbytes;
-        pDestBytes = (u8 *)pAnimPSX + vbytes;
+        const int entry = i * 2;
+        pAnimPSX[entry] = pAnimAnim[entry];
+        pAnimPSX[entry + 1] = pAnimAnim[entry + 1];
     }
 
-    if ((s32)NumAnims > 0)
-    {
-        u32 *copyDst4 = pAnimPSX + 1;
-        u32 *entrySrc4 = pAnimAnim + 1;
-        u32 *copyDst = pAnimPSX;
-        u32 *entrySrc = pAnimAnim;
-
-        do
-        {
-            *copyDst = *entrySrc;
-            entrySrc += 2;
-            i++;
-            *copyDst4 = *entrySrc4;
-            entrySrc4 += 2;
-            copyDst += 2;
-            copyDst4 += 2;
-        } while (i < (s32)NumAnims);
-    }
-
-    /* Clear bitmap (512 bytes) */
+    /* Mark the animations named by the two -1-terminated lists. */
     pDA = pAnimationList;
+    for (int i = 0; i < 512; i++)
     {
-        int j = 0;
-        do
-        {
-            AnimUsed[j] = 0;
-            j++;
-        } while (j < 512);
+        AnimUsed[i] = 0;
     }
-
-    /* Read first -1-terminated list of mesh indices into bitmap */
     while (*pDA != -1)
     {
-        AnimUsed[(s16) * (u16 *)pDA] = 1;
+        AnimUsed[*pDA] = 1;
         pDA++;
     }
-
-    /* Skip past first list terminator */
     pDA++;
-
-    /* Read second -1-terminated list into bitmap */
     while (*pDA != -1)
     {
-        AnimUsed[(s16) * (u16 *)pDA] = 1;
+        AnimUsed[*pDA] = 1;
         pDA++;
     }
 
-    /* For each mesh: keep or skip based on bitmap */
-    if ((s32)NumAnims > 0)
+    /* Keep or drop each animation. Offsets are relative to the count word,
+       one word before the directory. */
+    for (int i = 0; i < NumAnims; i++)
     {
-        int m = 0;
-        int last = (s32)NumAnims - 1;
-        u8 *keep = AnimUsed;
-        // FIXME(match): asm barrier — keeps the AnimUsed cursor in its own register through the keep/skip loop (score 32 without); tried: removal only.
-        asm volatile("" : "+r"(keep));
-        u32 *entryOff = pAnimPSX;
-        u32 *entrySize = pAnimPSX + 1;
-        u32 *entryNext = pAnimPSX + 2;
+        char *pNextSource;
+        const int entry = i * 2;
 
-        do
+        if (i == NumAnims - 1)
         {
-            u8 *pNextSource;
-
-            /* Determine end of this mesh's data */
-            pNextSource = (u8 *)pAnimHierarchy;
-            if (m != last)
-            {
-                pNextSource = (u8 *)pAnimAnim + (*entryNext - 4);
-            }
-
-            if (keep[m] == 0)
-            {
-                /* Skip this mesh: clear offset/size, advance end pointer */
-                pSourceBytes = pNextSource;
-                *entryOff = 0;
-                *entrySize = 0;
-            }
-            else
-            {
-                /* Keep this mesh: set offset and copy vertex data */
-                *entryOff = (u32)(pDestBytes - (u8 *)pAnimPSX) + 4;
-
-                /* Copy bytes from srcVerts to dstVerts */
-                while (pSourceBytes < pNextSource)
-                {
-                    *pDestBytes = *pSourceBytes;
-                    pSourceBytes++;
-                    pDestBytes++;
-                }
-            }
-
-            entryOff += 2;
-            entrySize += 2;
-            entryNext += 2;
-            m++;
-        } while (m < (s32)NumAnims);
-    }
-
-    /* Align compacted data to 4 bytes, update slot's hierarchy pointer.
-       Reuses packetPtr as the word-copy cursor (matches target register reuse). */
-    pAnimPSX = (u32 *)(((u32)pDestBytes + 3) & ~3);
-
-    PSXRegion[AnimRegion].pHierarchy = (u16 *)pAnimPSX;
-
-    /* Copy hierarchy data */
-    {
-        int k = 0;
-        while (k < HierarchyLen / 4)
+            /* The last clip's end pointer includes the hierarchy header. */
+            pNextSource = (char *)pAnimHierarchy;
+        }
+        else
         {
-            *pAnimPSX = *pAnimHierarchy;
-            pAnimHierarchy++;
-            pAnimPSX++;
-            k++;
+            const u32 offset = pAnimPSX[entry + 2];
+            pNextSource = (char *)(pAnimAnim - 1) + offset;
+        }
+
+        if (AnimUsed[i] == 0)
+        {
+            pSourceBytes = pNextSource;
+            pAnimPSX[entry] = 0;
+            pAnimPSX[entry + 1] = 0;
+        }
+        else
+        {
+            pAnimPSX[entry] = pDestBytes - (char *)pAnimPSX + 4;
+            while (pSourceBytes < pNextSource)
+            {
+                *pDestBytes++ = *pSourceBytes++;
+            }
         }
     }
 
-    /* Shrink allocation and update slot size */
+    /* The hierarchy begins on the next word boundary. */
+    pAnimPSX = (u32 *)(((u32)pDestBytes + 3) & ~3);
+    PSXRegion[AnimRegion].pHierarchy = (u16 *)pAnimPSX;
+
+    for (int i = 0; i < HierarchyLen / 4; ++i)
     {
-        u32 NewLen = (u32)((u8 *)pAnimPSX - (u8 *)PSXRegion[AnimRegion].pPSX);
-        Mem_Shrink((void *)PSXRegion[AnimRegion].pPSX, NewLen);
-        PSXRegion[AnimRegion].Size = NewLen;
-        printf(SpoolAddressViews::s_ShrinkingAnimation, &PSXRegion[AnimRegion], NewLen);
+        *pAnimPSX++ = *pAnimHierarchy++;
     }
+
+    NewLen = (char *)pAnimPSX - (char *)PSXRegion[AnimRegion].pPSX;
+    Mem_Shrink(PSXRegion[AnimRegion].pPSX, NewLen);
+    PSXRegion[AnimRegion].Size = NewLen;
+    printf(SpoolAddressViews::s_ShrinkingAnimation, &PSXRegion[AnimRegion], NewLen);
 }
 
 /**

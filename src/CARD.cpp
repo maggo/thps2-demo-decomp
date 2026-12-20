@@ -491,7 +491,7 @@ int Card_Write(EFileType FileType, int NumBlocks)
         Video_SetHeader(&Card_FilePrefix(pHeaderBuf2)->Video, 1);
     }
     {
-        // FIXME(match): asm barrier — x2 below keep the Card_SetHeader arg setup order ($a2 before the NumBlocks $a1 load); tried: direct call, typed locals for head/NumBlocks/clut/icon, comma-expression args: all score 2.
+        // FIXME(match): asm barrier — x2 below keep the Card_SetHeader arg setup order ($a2 before the NumBlocks $a1 load); tried: direct call, typed locals for head/NumBlocks/clut/icon, comma-expression args, upstream's `head` local + `blocks` copy + for loop: all score 2.
         SCardHead *pHead = &Card_FilePrefix(pHeaderBuf)->Card;
         asm volatile("" : "+r"(pHead));
         char *pClutArg = pClut;
@@ -629,6 +629,116 @@ int Card_WriteReplayToDisk(EFileType FileType, char *save_name)
     return 0;
 }
 
+/** A save has one checksum. Every replay block has its own. */
+static inline bool Card_ChecksumValid(EFileType FileType, unsigned long *pBuf, bool secondPlayer)
+{
+    int Chk1 = 0;
+    int Chk2 = 0;
+
+    switch (FileType)
+    {
+        case THPS_SAVE_FILE:
+            if (secondPlayer) break;
+            Chk1 = Card_FilePrefix(pBuf)->Video.Checksum;
+            Chk2 = CalcChecksum(Card_FilePayload(pBuf), CARD_CAREER_DATA_SIZE);
+            break;
+        case THPS_VIDEO_FILE:
+            Chk1 = Card_FilePrefix(pBuf)->Video.Checksum;
+            Chk2 = CalcChecksum(Card_FilePayload(pBuf), CARD_REPLAY_DATA_SIZE);
+            break;
+        case THPS_VIDEO_HEADER:
+        case OTHER_FILE:
+        default: break;
+    }
+    return Chk1 == Chk2;
+}
+
+/** Storage for a directory entry with its device prefix. */
+typedef char CardDirectoryPath[30];
+
+/** Directory entries are relative to the first memory card. */
+static inline void Card_ResolvePath(CardDirectoryPath &FileName, char *entry)
+{
+    sprintf(FileName, s_CardFileNameFmt, entry);
+}
+
+/** Save and replay names already include the device prefix. */
+static inline void Card_ResolvePath(char *&path, char *name)
+{
+    path = name;
+}
+
+/**
+ * Directory scans retry an unavailable entry or short header read.
+ * A save or replay gets one attempt. As in the demo, a failed data read
+ * or checksum returns before closing the file.
+ */
+template <class Path, bool DirectoryScan>
+static inline int Card_ReadBlocks(char *FName, void *buffer, int ReadSize = 0,
+                                  EFileType FileType = OTHER_FILE, unsigned long *pBuf2 = 0)
+{
+    Path FileName;
+    Card_ResolvePath(FileName, FName);
+    const int attempts = DirectoryScan ? CARD_HEADER_READ_ATTEMPTS : 1;
+    const int size = DirectoryScan ? sizeof(SCardHead) : ReadSize;
+
+    for (int i = 0; i < attempts; ++i)
+    {
+        int fd = open(FileName, 1);
+        if (fd == -1)
+        {
+            if (!DirectoryScan)
+            {
+                return 1;
+            }
+
+            *static_cast<short *>(buffer) = CARD_BAD_HEADER_MAGIC;
+            Pause(1);
+            Card_CheckStatus(0, 0);
+            continue;
+        }
+
+        _clear_event();
+        int len = read(fd, buffer, size);
+        if (DirectoryScan)
+        {
+            close(fd);
+            if (len == size)
+            {
+                return 0;
+            }
+            continue;
+        }
+
+        if (len != ReadSize)
+        {
+            return 1;
+        }
+
+        unsigned long *pBuf = static_cast<unsigned long *>(buffer);
+        if (!Card_ChecksumValid(FileType, pBuf, false))
+        {
+            return 1;
+        }
+
+        if (pBuf2)
+        {
+            if (read(fd, pBuf2, ReadSize) != ReadSize)
+            {
+                return 1;
+            }
+            if (!Card_ChecksumValid(FileType, pBuf2, true))
+            {
+                return 1;
+            }
+        }
+
+        close(fd);
+        return 0;
+    }
+    return 1;
+}
+
 /**
  * Loads a card file, validates its checksum, and optionally checks player 2 data.
  *
@@ -637,14 +747,10 @@ int Card_WriteReplayToDisk(EFileType FileType, char *save_name)
  * @param pBuf2 Optional destination for the second replay block.
  * @return 0 on success, or 1 if synchronization, I/O, or validation fails.
  */
-int Card_Load(EFileType FileType, unsigned long *pBuf_, unsigned long *pBuf2_)
+int Card_Load(EFileType FileType, unsigned long *pBuf, unsigned long *pBuf2)
 {
-    // FIXME(match): register pin — x3 (pBuf $19, pBuf2 $22, ReadSize $18) force MAIN.SYM saved-register homes; unpinned gcc swaps fd/ReadSize and pBuf/FileType (score 32-43); tried: params used directly, all 5 local declaration orders.
-    register unsigned long *pBuf asm("$19") = pBuf_;
-    register unsigned long *pBuf2 asm("$22") = pBuf2_;
-    int fd;
     char *FName;
-    register int ReadSize asm("$18");
+    int ReadSize;
 
     switch (FileType)
     {
@@ -666,77 +772,12 @@ int Card_Load(EFileType FileType, unsigned long *pBuf_, unsigned long *pBuf2_)
             break;
     }
 
-    if (SyncToGoodState() != 1)
-    {
-        goto load_file;
-    }
-
-load_failed:
-    // FIXME(match): asm barrier — stops jump2 cross-jumping the shared `return 1` block forward; target keeps it right after the SyncToGoodState test; tried: direct return, structured if/else and early-return forms.
-    asm volatile("");
-    return 1;
-
-load_file:
-    fd = open(FName, 1);
-    if (fd == -1)
+    if (SyncToGoodState() == 1)
     {
         return 1;
     }
 
-    _clear_event();
-    if (read(fd, pBuf, ReadSize) != ReadSize)
-    {
-        goto load_failed;
-    }
-
-    {
-        int Chk1 = 0;
-        int Chk2 = 0;
-
-        switch (FileType)
-        {
-            case THPS_SAVE_FILE:
-                Chk1 = Card_FilePrefix(pBuf)->Video.Checksum;
-                Chk2 = CalcChecksum(Card_FilePayload(pBuf), CARD_CAREER_DATA_SIZE);
-                break;
-            case THPS_VIDEO_FILE:
-                Chk1 = Card_FilePrefix(pBuf)->Video.Checksum;
-                Chk2 = CalcChecksum(Card_FilePayload(pBuf), CARD_REPLAY_DATA_SIZE);
-                break;
-            case THPS_VIDEO_HEADER:
-            case OTHER_FILE:
-            default: break;
-        }
-
-        if (Chk1 != Chk2)
-        {
-            return 1;
-        }
-    }
-
-    if (pBuf2 != 0)
-    {
-        if (read(fd, pBuf2, ReadSize) != ReadSize)
-        {
-            goto load_failed;
-        }
-
-        int Chk1 = 0;
-        int Chk2 = 0;
-        if (FileType == THPS_VIDEO_FILE)
-        {
-            Chk1 = Card_FilePrefix(pBuf2)->Video.Checksum;
-            Chk2 = CalcChecksum(Card_FilePayload(pBuf2), CARD_REPLAY_DATA_SIZE);
-        }
-
-        if (Chk1 != Chk2)
-        {
-            return 1;
-        }
-    }
-
-    close(fd);
-    return 0;
+    return Card_ReadBlocks<char *, false>(FName, pBuf, ReadSize, FileType, pBuf2);
 }
 
 /**
@@ -875,35 +916,7 @@ void _clear_event_x(void)
  */
 int Card_ReadFileHeader(char *FName, SCardHead *pHeader)
 {
-    char FileName[30];
-    int i;
-    int fd;
-    int len;
-
-    sprintf(FileName, s_CardFileNameFmt, FName);
-    i = 0;
-    do
-    {
-        fd = open(FileName, 1);
-        if (fd == -1)
-        {
-            *reinterpret_cast<short *>(pHeader) = CARD_BAD_HEADER_MAGIC;
-            Pause(1);
-            Card_CheckStatus(0, 0);
-        }
-        else
-        {
-            _clear_event();
-            len = read(fd, pHeader, sizeof(SCardHead));
-            close(fd);
-            if (len == sizeof(SCardHead))
-            {
-                return 0;
-            }
-        }
-        i++;
-    } while (i < CARD_HEADER_READ_ATTEMPTS);
-    return 1;
+    return Card_ReadBlocks<CardDirectoryPath, true>(FName, pHeader);
 }
 
 /**

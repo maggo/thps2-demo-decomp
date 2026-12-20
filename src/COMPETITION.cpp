@@ -1196,13 +1196,11 @@ void Competition_WinLoseDisplay(void)
     while (competition.mCurrentHeat < 3)
     {
         {
-            unsigned char i = 0;
-            do
+            unsigned char i = (unsigned char)-1;
+            while (++i < 10)
             {
                 if ((int)i != competition.our_skater_num)
                 {
-                    // FIXME(match): asm barrier — a volatile asm as first fall-through insn makes reorg fill the beq delay slot from the branch target (loop increment) like the original (score 5 without); tried: do/for/while/continue loop forms, goto skip, if/else with empty arm.
-                    asm volatile("");
                     unsigned short base;
                     if (competition.mPlacing[i] == 0)
                     {
@@ -1235,7 +1233,7 @@ void Competition_WinLoseDisplay(void)
 
                     competition.mScore[i][competition.mCurrentHeat] = base;
                 }
-            } while (++i < 10);
+            }
         }
 
         {
