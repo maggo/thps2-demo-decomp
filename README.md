@@ -104,8 +104,13 @@ python3 verify.py --exe original/SLUS_900.86 --sym original/MAIN.SYM
 ```
 
 `setup.sh` validates the SDK header set, installs the pinned egcs 1.1.1 compiler,
-and installs a pinned maspsx revision plus the checked-in ASPSX compatibility
-patch. `verify.py` compiles every translation unit with the recovered
+and installs a pinned maspsx revision plus `tools/maspsx.patch`. Four of its
+changes match real ASPSX behaviour (load-delay nops for `nor` and `addiu`,
+`.section .sdata` with flags, `.set noreorder` with a space; proposed upstream
+as mkst/maspsx#166). The fifth is not ASPSX behaviour: it treats a sized
+`.extern` within `-G` as small data, because GNU `as` does so at `-G8`, and
+maspsx's nop decisions must agree with it. Six functions depend on it; their
+variables were probably common symbols in the original rather than externs. `verify.py` compiles every translation unit with the recovered
 per-translation-unit flags (`tools/tu_flags.json`) and compares every
 function.
 
