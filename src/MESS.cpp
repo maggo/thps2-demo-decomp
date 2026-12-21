@@ -160,14 +160,20 @@ FontInfo Font_table[10] = { { 0 } };
 
 #undef MESSAGE_PROGRAM
 
-// Recovered MESS small-data prefix in target order. MAIN.SYM records the first
-// four definitions as owner-local rather than XDEFs.
+// MESS small data in target order. The initialized definitions are emitted
+// where they appear; egcs emits the uninitialized Clut and NewFont after them.
+int Num_fonts = 0;
+int Current_font = 0;
+Message *pMessages = 0;
+// MAIN.SYM records the next four definitions as owner-local rather than XDEFs.
 static u8 TextJustification = 0;
 static u32 FlagsBGR = 0x2c808080;
 static u16 Scale = 0;
 static u16 Sort = 0;
 int MessFade = 0x40;
 static char MessMemoryError[] PSX_SECTION(".sdata") = "\nmemory error";
+unsigned short Clut;
+unsigned char NewFont;
 
 /**
  * MESS-owned saved color state.

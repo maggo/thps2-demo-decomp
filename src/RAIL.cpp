@@ -156,6 +156,14 @@ PSX_LAYOUT_CHECK(CBruceRailOwner_minimum_size_check, sizeof(struct CBruceRailOwn
 // === External function declarations ===
 #include "MECHLIST.h"
 
+// === Variables ===
+/** Head of the active rail list. */
+CRail *RailList = 0;
+/** Node-to-rail lookup built by SetupLookup. */
+NodeSort *RailNodeLookup;
+/** Number of entries in RailNodeLookup. */
+int TotalRailNodes;
+
 // === Owner-local free function declarations ===
 int GetIndexOfNode(unsigned short node);
 void SetupLookup(void);

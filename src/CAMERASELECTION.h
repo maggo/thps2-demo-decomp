@@ -1,5 +1,5 @@
 /*
- * CAMERA physically owns the active Mike-camera index in small BSS.  This
+ * CAMERA defines the active Mike-camera index in its small data.  This
  * header is intentionally re-entrant so absolute-address consumers can retain
  * their original declaration points without inventing alternate C++ names.
  */

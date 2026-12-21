@@ -80,9 +80,9 @@ struct CCamera : CBody
     /** Enables the camera's owner-local tweak controls. */
     static int Tweaking;
     /** Selected row in the camera tweak menu. */
-    static u16 TweakRow PSX_SECTION(".sdata");
+    static u16 TweakRow;
     /** Selected camera-position column in the camera tweak menu. */
-    static u16 TweakCol PSX_SECTION(".sdata");
+    static u16 TweakCol;
 
     u16 mMikeIndex;
     struct CamPos mPosA;
@@ -1876,16 +1876,13 @@ check_left:
 
 // === CAMERA-owned small-data prefix needed by CCamera::AI ===
 
-/*
- * CAMERA's initialized render values and list state. The public scalar
- * declarations above retain the target's proven gp-relative access pattern.
- */
-static int CameraOwnerCamPitch PSX_SECTION(".sdata") = 54;
-static int CameraOwnerCamDist PSX_SECTION(".sdata") = 850;
-static int CameraOwnerCamOffset[3] PSX_SECTION(".sdata") = { 0, 0, 0 };
-static int CameraOwnerNumCameras PSX_SECTION(".sdata") = 0;
-static CBody *CameraOwnerList PSX_SECTION(".sdata") = 0;
-static u32 CameraOwnerCurrentMike PSX_SECTION(".sdata") = 0;
+/* CAMERA's initialized render values and list state. */
+int Camera_CamPitch = 54;
+int Camera_CamDist = 850;
+CVector Camera_CamOffset;
+int NumCameras = 0;
+CBody *CameraList = 0;
+unsigned int Camera_CurrentMikeCamera = 0;
 
 /** Camera-mode diagnostics retained by the original debug build. */
 static char CameraBigAirOverText[] PSX_SECTION_ALIGNED(".sdata", 4) = "big air over";
@@ -1897,14 +1894,8 @@ static char CameraLooseText[] PSX_SECTION_ALIGNED(".sdata", 4) = "loose cam";
 
 /** Initial state for CCamera's owner-local tweak controls. */
 int CCamera::Tweaking PSX_SECTION(".sdata") = 0;
-/*
- * Keep the row and column backing bytes at their target-proven .sdata offsets.
- * Their natural static-member references must remain unresolved here: ASPSX
- * expands same-TU definitions into absolute sequences, while the target uses
- * GP-relative halfword relocations for all 25 accesses in TweakMenu.
- */
-static u16 CameraOwnerTweakRow PSX_SECTION(".sdata") = 0;
-static u16 CameraOwnerTweakCol PSX_SECTION(".sdata") = 0;
+u16 CCamera::TweakRow = 0;
+u16 CCamera::TweakCol = 0;
 
 /** Headings used by CCamera and CamPos's debug displays. */
 static char s_PosA[] PSX_SECTION_ALIGNED(".sdata", 4) = "Pos A";

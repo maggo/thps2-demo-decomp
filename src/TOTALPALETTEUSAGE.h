@@ -1,5 +1,5 @@
 /*
- * PAL physically owns the palette-allocation counter as a four-byte common.
+ * PAL defines the palette-allocation counter in its small data.
  * Cross-owner consumers address that word absolutely.
  */
 #include "PSX.h"

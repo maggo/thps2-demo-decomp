@@ -7,7 +7,7 @@ struct CBody;
 /**
  * Head of the active camera list, physically owned by CAMERA.cpp.
  *
- * CAMERA retains the target's GP-relative small-BSS view while consumers
+ * CAMERA defines it in its small data and reaches it through $gp; consumers
  * form the absolute address recorded in their target objects.
  */
 #ifdef CAMERALIST_OWNER_DECLARATIONS

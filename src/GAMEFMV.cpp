@@ -20,8 +20,6 @@ PSX_LAYOUT_CHECK(GameFMV_cd_file_size_must_be_24, sizeof(CdlFILE) == 24);
 #include <LIBPRESS.H>
 #include "STCDINTRFLAG.h"
 
-/** Typed view of the generated decoder-buffer prefix. */
-#define GameFMV_AsyncVlcBuffers (reinterpret_cast<unsigned int **>(&vlcBuffer))
 
 /**
  * Reads the packed byte through an aliasing view that preserves the target's
@@ -119,6 +117,28 @@ int CycleTracks = 2;
 /** Whether the lid-open pause has already been handled for this movie. */
 static int alreadyHandledPause = 0;
 
+/* An unreferenced owner-local word (value 4) follows in the target's .sdata. */
+static int GameFMV_UnreferencedWord = 4;
+
+/** Active movie geometry, stream position and decoder state (set per track). */
+int GameFMV_CurrentFrame;
+s16 GameFMV_StartX;
+int GameFMV_StartSector;
+int GameFMV_EndFrame;
+int GameFMV_VLCBufferSize;
+int GameFMV_RingBufferSectors;
+u8 GameFMV_SliceBuffers;
+s16 GameFMV_StartY;
+u16 GameFMV_EndX;
+u16 GameFMV_Width;
+u16 GameFMV_Height;
+int GameFMV_NumSoundSources;
+u8 GameFMV_Is24Bit;
+u8 GameFMV_CurrentTrack;
+int GameFMV_MusicScale;
+RECT decodeSlice;
+unsigned int *vlcBuffer[2];
+
 /** Stable public-to-table track mapping used during disc lookup. */
 static u8 indices[30] PSX_SECTION(".data") = {
     0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
@@ -212,7 +232,7 @@ void GameFMV_PlayMovie(int track)
         sendVLC = 0;
         old_screen_w = DoubleBuffer[0].Disp.screen.w;
         int i = 0;
-        unsigned int **vlc_buffer = GameFMV_AsyncVlcBuffers;
+        unsigned int **vlc_buffer = vlcBuffer;
         do
         {
             *vlc_buffer = static_cast<unsigned int *>(Mem_New(GameFMV_VLCBufferSize, 1, 0));
@@ -301,7 +321,7 @@ void GameFMV_PlayMovie(int track)
 
         for (;;)
         {
-            DecDCTin(reinterpret_cast<unsigned long *>(GameFMV_AsyncVlcBuffers[currentVlcBuffer]),
+            DecDCTin(reinterpret_cast<unsigned long *>(vlcBuffer[currentVlcBuffer]),
                      GameFMV_Is24Bit ? 3 : 2);
             DecDCTout(reinterpret_cast<unsigned long *>(decodeSliceBuffer[currentDecodeBuffer]),
                       (decodeSlice.w * decodeSlice.h) / 2);
@@ -393,7 +413,7 @@ InsufficientMemory:
 FreeVlcBuffers:
     {
         int i = 0;
-        unsigned int **vlc_buffer = GameFMV_AsyncVlcBuffers;
+        unsigned int **vlc_buffer = vlcBuffer;
         do
         {
             if (*vlc_buffer)
@@ -509,7 +529,7 @@ void GameFMV_StartFMV(int Decoding)
     if (Decoding)
     {
         int i = 0;
-        unsigned int **vlc_buffer = GameFMV_AsyncVlcBuffers;
+        unsigned int **vlc_buffer = vlcBuffer;
         do
         {
             *vlc_buffer = static_cast<unsigned int *>(Mem_New(GameFMV_VLCBufferSize, 1, 1));
@@ -610,7 +630,7 @@ void GameFMV_StopFMV(void)
 
         {
             int i = 0;
-            unsigned int **vlc_buffer = GameFMV_AsyncVlcBuffers;
+            unsigned int **vlc_buffer = vlcBuffer;
             do
             {
                 if (*vlc_buffer)
@@ -661,8 +681,7 @@ void GameFMV_SyncFMV(int DecodeData)
 
         if (sendVLC)
         {
-            DecDCTin(reinterpret_cast<unsigned long *>(GameFMV_AsyncVlcBuffers[currentVlcBuffer]),
-                     2);
+            DecDCTin(reinterpret_cast<unsigned long *>(vlcBuffer[currentVlcBuffer]), 2);
 
             int slice_width = decodeSlice.w;
             int slice_height = decodeSlice.h;
@@ -851,8 +870,7 @@ static int strNextVlc(int DecodeData)
     if (next == 0) return 0;
     if (DecodeData)
     {
-        DecDCTvlc3(reinterpret_cast<const unsigned int *>(next),
-                   GameFMV_AsyncVlcBuffers[currentVlcBuffer]);
+        DecDCTvlc3(reinterpret_cast<const unsigned int *>(next), vlcBuffer[currentVlcBuffer]);
     }
     StFreeRing(next);
     return DecodeData;

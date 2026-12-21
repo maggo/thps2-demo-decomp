@@ -7,6 +7,26 @@
 
 // Owner-local declarations attributed to PAL.cpp by MAIN.SYM.
 #include "PSX.h"
+
+struct tag_S_Pal;
+
+/*
+ * PAL's small data, defined first so that egcs emits it in target order
+ * (egcs writes uninitialized definitions in the order of their first
+ * declaration).
+ */
+/** Whether palette uploads should retain transparent colours for the editor. */
+int TransparentPalForEditor;
+/** Bytes currently consumed by palette records and their allocations. */
+int TotalPaletteUsage;
+/** Head of the palette allocation list. */
+tag_S_Pal *pPaletteList;
+/** Coordinates of the shared 16-colour palette allocation area. */
+int Pal16X;
+int Pal16Y;
+/** Coordinates of the shared 256-colour palette allocation area. */
+int Pal256X;
+int Pal256Y;
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
@@ -41,8 +61,6 @@ typedef unsigned char undefined3[3];
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-/** Target-era external compiler view of PAL's list head. */
-extern tag_S_Pal *pPaletteList;
 
 static u8 Free16Slots[Palette16SlotCount] PSX_SECTION(".bss");
 static u8 Free256Slots[Palette256SlotCount] PSX_SECTION(".bss");

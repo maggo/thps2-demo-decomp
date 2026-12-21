@@ -40,20 +40,6 @@ struct EditorCamera_alt_definition_0004
     struct CBody *Target;
 };
 
-#define FRONTEND2STATE_DECLARE_GAME_MODE
-#include "FRONTEND2STATE.h"
-#define FRONTEND2STATE_DECLARE_MUSIC_LOOP_CURRENT_VOL
-#define FRONTEND2STATE_DECLARE_MUSIC_LOOP_DESIRED_VOL
-#include "FRONTEND2STATE.h"
-#define FRONTEND2STATE_DECLARE_MUSIC_LOOP_VOICE
-#include "FRONTEND2STATE.h"
-#define FRONTEND2STATE_DECLARE_SELECTED_LEVEL
-#include "FRONTEND2STATE.h"
-#define FRONTEND2STATE_DECLARE_TWO_PLAYER
-#include "FRONTEND2STATE.h"
-#define FRONTEND2STATE_DECLARE_LAST_SCREEN
-#define FRONTEND2STATE_DECLARE_WHICH_SCREEN
-#include "FRONTEND2STATE.h"
 #define DEMOTIMER_ABSOLUTE_DECLARATION
 #include "DEMOTIMER.h"
 #define HIRESMODE_ABSOLUTE_DECLARATION
@@ -80,8 +66,25 @@ struct LevelGenerator
 #include "CREATE.h"
 #include "GENERATELEVEL.h"
 
+/** Voice handle for the looping front-end music track. */
+int FrontEnd2_MusicLoopVoice = 0;
+
 /** Default VAB loaded whenever control returns to the front end. */
 static char SFXDataPath[] PSX_SECTION(".sdata") = "shell.vab";
+
+/** Front-end screen currently selected by the shell loop. */
+int WhichScreen;
+/** Front-end screen to return to after the active selection flow. */
+int LastScreen;
+/** Game mode selected by the front-end flow. */
+int FrontEnd2_GameMode;
+/** Level selected by the active front-end flow. */
+int FrontEnd2_SelectedLevel;
+/** Whether the active front-end path is selecting a second player. */
+int FrontEnd2_TwoPlayer;
+/** Current and requested volume of the looping front-end music track. */
+int FrontEnd2_MusicLoopCurrentVol;
+int FrontEnd2_MusicLoopDesiredVol;
 
 // === Free function declarations ===
 #include "FRONTEND2.h"

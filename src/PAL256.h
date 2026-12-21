@@ -3,7 +3,7 @@
 #include "PSX.h"
 
 /*
- * PAL owns the shared 256-colour palette coordinates in small BSS. Consumers
+ * PAL defines the shared 256-colour palette coordinates in its small data. Consumers
  * retain the target's absolute address formation through their local .data
  * declaration view.
  */

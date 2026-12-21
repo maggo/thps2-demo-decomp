@@ -3,7 +3,7 @@
 #include "PSX.h"
 
 /*
- * PAL owns this editor palette-mode word as target BSS.  LEVELGEN retains its
+ * PAL defines this editor palette-mode word in its small data.  LEVELGEN retains its
  * target-proven absolute-address import view.
  */
 #ifdef TRANSPARENTPALFOREDITOR_ABSOLUTE_DECLARATION

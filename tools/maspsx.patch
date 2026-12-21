@@ -1,5 +1,5 @@
 diff --git a/maspsx/__init__.py b/maspsx/__init__.py
-index 5ab6f94..f8e314e 100644
+index 5ab6f94..bf2dfc0 100644
 --- a/maspsx/__init__.py
 +++ b/maspsx/__init__.py
 @@ -51,7 +51,6 @@ single_reg_loads = {
@@ -19,15 +19,7 @@ index 5ab6f94..f8e314e 100644
      "subu",
      "sll",
      "slr",
-@@ -492,6 +493,7 @@ class MaspsxProcessor:
-         self.sdata_entries: dict[str, int] = {}
- 
-         self.comm_symbols: set[str] = set()
-+        self.extern_entries: dict[str, int] = {}
- 
-     def preprocess_lines(self) -> None:
-         in_sdata = False
-@@ -518,8 +520,9 @@ class MaspsxProcessor:
+@@ -518,8 +519,9 @@ class MaspsxProcessor:
                  in_sdata = False
                  continue
  
@@ -39,26 +31,7 @@ index 5ab6f94..f8e314e 100644
                  continue
  
              if line.startswith("#"):
-@@ -535,6 +538,10 @@ class MaspsxProcessor:
- 
-             if line.startswith(".extern"):
-                 in_sdata = False
-+                # NOT ASPSX behaviour (ASPSX uses lui/lo for externs): GNU as at -G8 makes a sized
-+                # .extern $gp-relative, so maspsx must agree for its nop decisions; see README
-+                if m := re.match(r"\.extern\s+([^,\s]+)\s*,\s*(\d+)", line):
-+                    self.extern_entries[m.group(1)] = int(m.group(2))
-                 continue
- 
-             if line.startswith(".comm") or line.startswith(".lcomm"):
-@@ -705,6 +712,7 @@ class MaspsxProcessor:
- 
-                 if gp_allowed and (
-                     symbol in self.sbss_entries or symbol in self.sdata_entries
-+                    or 0 < self.extern_entries.get(symbol, 0) <= self.sdata_limit
-                 ):
-                     return True
- 
-@@ -921,6 +929,8 @@ class MaspsxProcessor:
+@@ -921,6 +923,8 @@ class MaspsxProcessor:
              return []
  
          if line.startswith("."):

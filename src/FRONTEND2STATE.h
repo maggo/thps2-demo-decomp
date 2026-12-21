@@ -1,7 +1,7 @@
 /*
- * FRONTEND2 allocates these front-end selections as four-byte commons. This
- * header is intentionally re-entrant so their original declaration order can
- * be preserved while LEVELSELECT2 retains its absolute-address view.
+ * Front-end selections defined in FRONTEND2's small data. This header is
+ * intentionally re-entrant so each consumer keeps its original declaration
+ * order; INIT and LEVELSELECT2 retain their absolute-address view.
  */
 #include "PSX.h"
 #ifdef FRONTEND2STATE_ABSOLUTE_DECLARATIONS
